@@ -11,7 +11,10 @@ models sampled each clip from the same seed. The page's comparison uses the same
 negative prompt in the video stream (dev node /data/sky/projects/large-video-planner/tmp/misalign-neg-20261110/:
 neg_multi.py with each clip's evaluation seed, VGGT-Omega by joint_cameras.py; on S3 under
 genvideomotion/thesis-site-scenes-20261030/misalign-neg-20261110/), with no camera/ shards, so its labels are the
-per-frame means below.
+per-frame means below. Since 2026-11-21 the page shows Albert Hammond 00149 and Cheryl Johnson 00123 from that run and Amy
+Padilla 00115 and Alan Burns 00097 from a second one over 19 clips outside the thesis gallery (dev node
+/data/sky/projects/large-video-planner/tmp/misalign-neg-20261120/, same sampler and seeds), picked for clean videos.
+A clip argument may also be a folder <clip>_undistorted__seed<n> (that run's extra seeds).
 
 The comparison is the thesis's camera-head consistency (camera_head_alignment_loss): the generated head's CPF pose on
 the 49 video frames (motion_to_geometry_head_poses, head_kimodo_v2) and VGGT-Omega's cameras on the joint video
@@ -48,8 +51,8 @@ from utils.mhr_mesh import MhrMeshSkinner, SUBJECT_IDENTITY_PATH, SubjectIdentit
 from utils.motion_decode import motion_v2_to_joints
 
 EVAL, TABLE, SITE = Path(sys.argv[1]), load_camera_to_cpf_table(Path(sys.argv[2])), Path(sys.argv[3])
-CLIPS = sys.argv[4:] or ["20230907_s0_margaret_mccormick_act2_mgk2q0_00020", "20231010_s0_albert_hammond_act2_op7b8a_00149",
-                         "20230907_s0_margaret_mccormick_act1_rwed0h_00169", "20231010_s1_cheryl_johnson_act2_xssrc8_00145"]
+CLIPS = sys.argv[4:] or ["20231010_s0_albert_hammond_act2_op7b8a_00149", "20230818_s0_amy_padilla_act4_dq1iuq_00115",
+                         "20231010_s1_cheryl_johnson_act2_xssrc8_00123", "20230929_s1_alan_burns_act0_06krf1_00097"]
 MODELS = (("acont_12500", "Finetuning", ""),
           ("k2b_12500", "Curriculum + post-training", ""))
 WIDTH, HEIGHT, FPS = 1920, 1080, 30
@@ -91,7 +94,9 @@ def official(clip, label):
 
 def analyse(clip, label):
     """Video frames, body vertices (145), and per video frame: head position, the two cameras' rotations, yaws."""
-    sid = clip + "_undistorted"
+    # a clip, or a folder <clip>_undistorted__seed<n> holding the clip sampled from another seed
+    sid = clip if "_undistorted" in clip else clip + "_undistorted"
+    base = sid.split("__seed")[0]   # the clip itself: its subject and head offset
     media = EVAL / "media" / label / sid
     meta = json.loads((media / "meta.json").read_text())
     motion = torch.load(EVAL / "motion" / label / f"{sid}.pt", map_location="cpu", weights_only=False)["joint"]
@@ -111,9 +116,9 @@ def analyse(clip, label):
         return y - y[0]
 
     raw = motion.double().numpy()
-    corrected = correct_head_rotation(raw, head_to_cpf_offset(sid))
+    corrected = correct_head_rotation(raw, head_to_cpf_offset(base))
     joints, _, _ = motion_v2_to_joints(corrected)
-    vertices = SKINNER.from_motion_v2(corrected, IDENTITIES.bind_state(subject_id_from_clip_name(sid)),
+    vertices = SKINNER.from_motion_v2(corrected, IDENTITIES.bind_state(subject_id_from_clip_name(base)),
                                       positions_mode="fk", joints=joints).astype(np.float32)
     with tempfile.TemporaryDirectory() as tmp:
         subprocess.run(["ffmpeg", "-v", "error", "-i", str(media / "joint.mp4"), f"{tmp}/%02d.png"], check=True)

@@ -13,18 +13,18 @@
    "camera_turn_deg": 27.2
   }
  },
- "20231010_s1_cheryl_johnson_act2_xssrc8_00145": {
+ "20230818_s0_amy_padilla_act4_dq1iuq_00115": {
   "acont_12500": {
-   "mean_deg": 55.5,
+   "mean_deg": 39.2,
    "evaluation_deg": null,
-   "head_turn_deg": -457.2,
-   "camera_turn_deg": -184.2
+   "head_turn_deg": 134.7,
+   "camera_turn_deg": 72.3
   },
   "k2b_12500": {
-   "mean_deg": 23.0,
+   "mean_deg": 13.4,
    "evaluation_deg": null,
-   "head_turn_deg": -495.8,
-   "camera_turn_deg": -487.9
+   "head_turn_deg": 49.8,
+   "camera_turn_deg": 58.3
   }
  },
  "20231010_s1_cheryl_johnson_act2_xssrc8_00123": {
@@ -41,18 +41,18 @@
    "camera_turn_deg": 49.2
   }
  },
- "20230913_s1_austin_lopez_act2_4ubdk3_00126": {
+ "20230929_s1_alan_burns_act0_06krf1_00097": {
   "acont_12500": {
-   "mean_deg": 32.1,
+   "mean_deg": 38.9,
    "evaluation_deg": null,
-   "head_turn_deg": 44.7,
-   "camera_turn_deg": 69.7
+   "head_turn_deg": 135.3,
+   "camera_turn_deg": 88.4
   },
   "k2b_12500": {
-   "mean_deg": 20.3,
+   "mean_deg": 20.1,
    "evaluation_deg": null,
-   "head_turn_deg": 53.4,
-   "camera_turn_deg": 34.8
+   "head_turn_deg": -124.7,
+   "camera_turn_deg": -93.1
   }
  }
 }
