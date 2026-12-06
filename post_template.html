@@ -14,6 +14,7 @@
 <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"
   onload="renderMathInElement(document.querySelector('main'), {delimiters: [{left: '$$', right: '$$', display: true}, {left: '\\(', right: '\\)', display: false}]})"></script>
 <script defer src="explainer/geometry.js"></script>
+<script defer src="explainer/sidecar.js"></script>
 <style>
 :root { --text: 840px; --side: 220px; --ink: #1f2328; --muted: #57606a; --rule: #e5e7eb; --link: #2b6cb0; }
 * { box-sizing: border-box; }
@@ -254,7 +255,73 @@ real output, and reweight the step by \(1/p_n\). We draw with \(p_n \propto |\De
 term the same weight whichever step is drawn.</p>
 
 <h3 id="sidecar">The geometry sidecar</h3>
-<p>The copied gradient makes the generator's side cheap, but the loss is still heavy to compute. To return the endpoint gradients
+<p>The copied gradient makes the generator's side cheap, but getting \(g\) is still heavy to compute. The sidecar is
+where that work goes.</p>
+<!-- The sidecar as a story, played live (explainer/sidecar.js; its lines, their ids and lengths in seconds are here). -->
+<section class="wide gx sx" id="sx" aria-label="The geometry sidecar, explained">
+<div class="gx-card">
+<div class="gx-head">
+<button class="gx-prev" aria-label="Back a line"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M13 8H3M7 4L3 8l4 4"/></svg></button>
+<div class="gx-words" aria-live="polite">
+<div class="gx-beat">
+<p class="gx-title">One piece is still heavy: getting \(g\).</p>
+<div class="gx-ledes">
+<p class="gx-lede" data-id="finish" data-dur="5">A training GPU holds the generator \(f_\theta\). It has just made a sample, keeping no gradients.</p>
+<p class="gx-lede" data-id="need" data-dur="8">\(g\) is the gradient of the score with respect to the finished sample. To get it, the video is decoded and read by VGGT-&Omega;, and then all of that is run backwards.</p>
+<p class="gx-lede" data-id="overflow" data-dur="6">Running backwards needs their activations, which are about as big as the generator&rsquo;s own. On top of training, they overflow the GPU&rsquo;s memory.</p>
+</div>
+</div>
+<div class="gx-beat">
+<p class="gx-title">But scoring only needs the finished sample.</p>
+<div class="gx-ledes">
+<p class="gx-lede" data-id="move" data-dur="6">So the decoder and VGGT-&Omega; can live on a second GPU, the sidecar. The training GPU keeps its memory for the generator.</p>
+<p class="gx-lede" data-id="send" data-dur="5">Only the finished sample crosses over: a few megabytes.</p>
+</div>
+</div>
+<div class="gx-beat">
+<p class="gx-title">The sidecar scores the sample and sends back \(g\).</p>
+<div class="gx-ledes">
+<p class="gx-lede" data-id="score" data-dur="8">It decodes the video, reads its camera with VGGT-&Omega;, and compares it with the camera the head implies. The angle between them is the score \(\mathcal{L}_{\text{geom}}\).</p>
+<p class="gx-lede" data-id="back" data-dur="7">Then it runs backwards, down to the sample. Out comes \(g\), the gradient of the score with respect to the sample: how the sample should change.</p>
+<p class="gx-lede" data-id="return" data-dur="5">Only \(g\) travels back. It is the same size as the sample.</p>
+</div>
+</div>
+<div class="gx-beat">
+<p class="gx-title">Meanwhile, the training GPU keeps training.</p>
+<div class="gx-ledes">
+<p class="gx-lede" data-id="data" data-dur="8">While the sidecar scores, the training GPU trains on four batches of real data. It hardly ever has to wait for \(g\).</p>
+<p class="gx-lede" data-id="rerun" data-dur="7">When \(g\) arrives, the training GPU re-runs its one drawn step with gradients, applies \(g\), and updates \(\theta\).</p>
+</div>
+</div>
+<div class="gx-beat">
+<p class="gx-title">Every training GPU gets its own sidecar worker.</p>
+<div class="gx-ledes">
+<p class="gx-lede" data-id="pairs" data-dur="8">The training GPUs move in lockstep, so a shared worker would hold all eight up. With one each, nobody waits.</p>
+</div>
+</div>
+</div>
+<button class="gx-next" aria-label="Forward a line"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8h10M9 4l4 4-4 4"/></svg></button>
+</div>
+<div class="gx-stage"></div>
+<div class="gx-scrub">
+<div class="gx-time">
+<div class="gx-track" role="slider" aria-label="Animation time" tabindex="0"></div>
+<div class="gx-parts">
+<button class="gx-part" data-from="finish">The problem</button>
+<button class="gx-part" data-from="move">The sidecar</button>
+<button class="gx-part" data-from="score">Scoring</button>
+<button class="gx-part" data-from="data">Timing</button>
+<button class="gx-part" data-from="pairs">At scale</button>
+</div>
+</div>
+<div class="gx-buttons">
+<button class="gx-play" aria-label="Pause"><svg class="i-pause" viewBox="0 0 16 16" fill="currentColor"><rect x="3.5" y="2.5" width="3" height="11" rx="1"/><rect x="9.5" y="2.5" width="3" height="11" rx="1"/></svg><svg class="i-play" viewBox="0 0 16 16" fill="currentColor"><path d="M4.5 2.8v10.4L13 8z"/></svg></button>
+<button class="gx-replay" aria-label="Replay this part" title="Replay this part"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M13.2 8.6A5.3 5.3 0 1 1 11.7 4"/><path d="M12.2 1.6v2.9H9.3"/></svg></button>
+</div>
+</div>
+</div>
+</section>
+<p>In more detail: to return the endpoint gradients
 \(g_z\) and \(g_x\) (the video and motion parts of \(g\)), we backpropagate through the VAE decoder on 49 frames and the
 one-billion-parameter VGGT-&Omega;, whose activations are comparable in size to the MM-DiT's own. Freezing these models doesn't
 remove their activations, and fully sharded data parallelism (FSDP) shards parameters, gradients and optimizer state, not
@@ -263,11 +330,6 @@ per-sample activations. So we move the decoder and VGGT-&Omega; to a second node
 worker would stall the whole training node. After its rollout, a rank sends its worker only the finished sample
 \((z_S, x_S)\). The worker returns the loss, \(g_z\) and \(g_x\) while the rank trains on its four data microbatches, and the
 rank then re-runs its drawn step and applies them.</p>
-<figure><picture><source srcset="figures/arch_sidecar_static.svg" media="(prefers-reduced-motion: reduce)"><img src="figures/arch_sidecar.svg" width="613" height="405" loading="lazy" alt="The geometry sidecar, animated: the rank's rollout, the sample sent to the worker, its forward and backward pass, and the gradients sent back"></picture>
-<figcaption>Top: one training rank and its worker. The worker decodes the finished sample, compares VGGT-&Omega;'s camera
-rotations with those implied by the generated head, and returns the endpoint gradients, which the rank copies onto the
-prediction of the re-run step. Solid arrows carry data, dashed arrows gradients. Bottom: one update, not to scale; the worker
-runs while the rank trains on data.</figcaption></figure>
 <p>What remains expensive is the rollout itself. On two nodes of eight B200 GPUs, a post-training update takes about 42&nbsp;s,
 against about 3&nbsp;s for a joint-finetuning update, and the 50-step rollout accounts for about 34&nbsp;s of it.</p>
 

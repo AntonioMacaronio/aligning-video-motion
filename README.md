@@ -10,11 +10,16 @@ a separate repo, `aligning-video-motion-samples` (GitHub Pages allows 1 GB per s
 - `media/teaser.mp4`: the teaser under the title, from `make_teaser.py`: the three tasks, one thesis figure each, as
   inputs -> MM-DiT -> outputs, drawn at 2880 x 1440.
 - `figures/`: the thesis figures the page shows, written by `make_post_figures.py` (macOS): JPEGs for the figures with
-  photos and renders, SVGs for the line drawings. The geometry sidecar's SVG carries the animation from
-  `sidecar_animation.py`; `arch_sidecar_static.svg` is its still version for readers who ask for reduced motion.
-- `explainer/`: the interactive explainer at the top of "Geometric post-training" (`#gx` in the template). `geometry.js`
-  draws the whole story as a function of time on one stage and runs its controls; the story's lines, their ids and
-  their lengths in seconds are the `.gx-lede` elements in the template; `geometry.css` styles it. `frames.jpg` and
+  photos and renders, SVGs for the line drawings. `arch_sidecar.svg` (the thesis's sidecar figure with the animation
+  from `sidecar_animation.py`) and its still version `arch_sidecar_static.svg` are no longer on the page: the sidecar
+  explainer below replaced them.
+- `explainer/`: the two interactive explainers. `geometry.js` is the one at the top of "Geometric post-training" (`#gx`
+  in the template): it draws the whole story as a function of time on one stage and runs its controls; the story's
+  lines, their ids and their lengths in seconds are the `.gx-lede` elements in the template. `sidecar.js` is the one
+  under "The geometry sidecar" (`#sx`), built the same way with the same controls: one training GPU and what getting
+  g needs, the decoder and VGGT-Omega moving to the sidecar, the sidecar scoring the sample and returning g, one
+  update as a two-lane timeline, and eight GPU-worker pairs. Its memory bar is to scale (training about 122 GB plus
+  the decoder and VGGT-Omega about 83 GB, over a B200's 192 GB). `geometry.css` styles both. `frames.jpg` and
   `noise*.png` come from `make_explainer_assets.py` (the staircase example's video, and pixel noise).
 - `media/thesis/`: the examples' videos, from `make_thesis_scenes.py`, and their recorded motion as clips
   (`<example>__input_motion.mp4`), from `make_task_inputs.py`.

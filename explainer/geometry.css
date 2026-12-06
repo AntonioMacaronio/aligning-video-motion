@@ -77,3 +77,6 @@
   .gx-lede { font-size: 14.5px; }
   .gx-part { font-size: 11.5px; white-space: normal; line-height: 1.25; overflow: visible; }  /* names wrap rather than cut */
 }
+/* The geometry sidecar explainer (#sx, explainer/sidecar.js): the same card, with a shorter stage and no line of math. */
+.sx .gx-stage { aspect-ratio: 960 / 380; }
+.sx .gx-math, .sx .gx-scene { height: 380px; }
