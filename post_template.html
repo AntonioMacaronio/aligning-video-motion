@@ -5,7 +5,7 @@
 <link rel="icon" href="favicon.ico" sizes="any">
 <link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
-<meta name="description" content="One diffusion model for egocentric video and the wearer's full-body motion, aligned with a curriculum and a 3D reward computed through copied gradients.">
+<meta name="description" content="One diffusion model for egocentric video and the wearer's whole-body motion, aligned with a curriculum and a geometric loss computed through copied gradients.">
 <!-- The page source: build_site.py fills the STAGE, COMPARISON, GALLERY_URL, FOOTER and SCRIPT slots and writes index.html.
      Edit this file, not index.html. -->
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
@@ -102,14 +102,14 @@ figure .player video { border-radius: 6px; }
 
 <nav class="toc" aria-label="Contents"><b>Contents</b>
 <a href="#examples">Thesis figures</a>
-<a href="#model">One model, three tasks</a>
 <a href="#overview">Overview</a>
 <a href="#motivation">Why align video and motion?</a>
-<a href="#architecture">Architecture</a>
-<a href="#training">Training in four phases</a>
 <a href="#geometry">Geometric post-training</a>
 <a class="sub" href="#sidecar">The geometry sidecar</a>
 <a href="#results">Results</a>
+<a href="#model">How the model is built</a>
+<a class="sub" href="#architecture">Architecture</a>
+<a class="sub" href="#training">Training in four phases</a>
 <a href="#limitations">Limitations and future work</a>
 <a href="#citation">Citation</a>
 </nav>
@@ -125,29 +125,15 @@ figure .player video { border-radius: 6px; }
 <!--STAGE-->
 </section>
 
-<h2 id="model">One model, three tasks</h2>
-<figure><div class="overlaid"><img src="figures/arch_tasks.jpg" width="1915" height="1141" loading="lazy" alt="The three tasks as given and generated tokens"><object class="anim" data="figures/arch_tasks_anim.svg" type="image/svg+xml" aria-hidden="true" tabindex="-1"></object></div></figure>
-<p> The tasks differ only in what is given. During
-training the video and the motion get independent noise levels, so at sampling time a given modality is simply held at
-noise level zero while the other is denoised from pure noise.</p>
-
 <h2 id="overview">Overview</h2>
-<p>When you wear a camera on your head, the video it records is reflective of the way your body moves.
-For example, the camera pans exactly how your head turns, and your hands appear in the frame when your arms bring them there. We build
-one model that generates egocentric video and the wearer's full-body motion together, or either one given the other. We
-extend the 8.3-billion-parameter video diffusion model <a href="https://arxiv.org/abs/2511.18870">HunyuanVideo&nbsp;1.5</a>
-with a motion stream and train it on about 180 hours of paired video and motion from
-<a href="https://arxiv.org/abs/2603.18496">NymeriaPlus</a>, recorded with Project Aria glasses and an inertial motion-capture
-suit, holding out 20 participants entirely for evaluation.</p>
-<p>A model trained only to denoise each modality might learn their agreement implicitly, but has noticeable inconsistency. For example, the camera movement of its
-generated video and its generated head turn differently and contradict one another. We close part of this inconsistency in two ways, one implicit and one explicit. The former is a curriculum that hides the
-text prompt and gives one modality clean, so that each stream has to read the other. Geometric post-training then scores the
-model's own samples with VGGT-&Omega;, a 3D reconstruction model, by comparing the camera trajectory it extracts from the generated
-video with the generated head pose trajectory. Backpropagating this reward through all 50 sampling steps is intractably
-expensive, so we copy the reward's gradient onto a single randomly drawn step, and compute the reward on a separate node.</p>
-<p>Compared with joint finetuning alone for the same number of updates, the full recipe lowers the rotation error between
-the generated video's camera and the generated head from 21.5&deg; to 16.7&deg;. It also brings both modalities' distributions closer to that of
-real data: the video FID falls from 71.7 to 63.8, and the motion's Fr&eacute;chet distance from 42.6 to 28.2.</p>
+<p>When you wear a camera on your head, the camera pans exactly how your head turns. We build one model that generates
+egocentric video and the wearer's whole-body motion together, or either one given the other. But a model trained only to
+denoise each modality leaves the two inconsistent: the camera in its generated video and its generated head turn
+differently.</p>
+<p>We align them with a loss on the model's own samples, and make that loss affordable. Instead of backpropagating through
+all 50 sampling steps, we copy the loss's gradient onto a single randomly drawn step and compute the loss on a separate
+node. This, with a training curriculum, lowers the rotation error between the video's camera and the head from 21.5&deg; to
+16.7&deg;, and brings both the video and the motion closer to real data.</p>
 
 <h2 id="motivation">Why align video and motion?</h2>
 <p>Modern diffusion transformers such as <a href="https://arxiv.org/abs/2403.03206">Stable Diffusion&nbsp;3</a>,
@@ -167,34 +153,6 @@ post-training, 10&ndash;20&deg;.</figcaption></figure>
 <a href="https://arxiv.org/abs/2309.17400">DRaFT</a> and <a href="https://arxiv.org/abs/2310.03739">AlignProp</a> do for
 images. For an 8B-parameter video model, that means differentiating through dozens of denoising steps, the video decoder and
 the estimator, which is prohibitively expensive in both memory and time.</p>
-
-<h2 id="architecture">Architecture</h2>
-<p>We turn HunyuanVideo&nbsp;1.5 into a multimodal diffusion transformer (MM-DiT) with a motion, video, and text stream. Each stream has its own modulation, projections and feed-forward network. They meet in
-one self-attention over the concatenated sequence, with EgoTwin's cross-modal mask deciding which video latents and motion
-frames attend to each other.</p>
-<p>Each motion frame is one token, a head-centric adaptation of <a href="https://arxiv.org/abs/2603.15546">Kimodo</a>'s
-representation: the pose of the glasses' central pupil frame (CPF) as the root, a smoothed head path, and 23 body joints.
-Rooting the motion at the head rather than the pelvis means the camera can be read straight out of a generated motion, so the
-model never has to learn the pelvis-to-head kinematics that link the body to the video.</p>
-<figure><img src="figures/arch_block.svg" width="614" height="663" loading="lazy" alt="The tri-stream block and the cross-modal mask">
-<figcaption>One tri-stream block; these form the first 18 of HunyuanVideo&nbsp;1.5's 54 blocks. (1) Each stream has its own
-modulation, projections and feed-forward network, and the three meet in a self-attention over the concatenated sequence.
-(2) EgoTwin's cross-modal mask, adapted to a model without a learned motion autoencoder.</figcaption></figure>
-
-<h2 id="training">Training in four phases</h2>
-<p>We train in four phases, each starting from the previous one's checkpoint:</p>
-<ol>
-<li><b>Text-to-motion pretraining.</b> The motion stream alone (about 383M parameters) learns to generate motion from text.
-It reads text features from HunyuanVideo's frozen text layers, so it sees the same features in the later phases.</li>
-<li><b>Joint finetuning.</b> All weights of the MM-DiT learn to denoise video and motion together. Each modality draws its own
-noise levels, so the model sees cleaner video beside noisier motion and the reverse, which covers all three tasks.</li>
-<li><b>Curriculum learning.</b> The text prompt is withheld and one modality is given clean, to make each stream use the other.</li>
-<li><b>Geometric post-training.</b> A 3D reward aligns the camera of the generated video with the generated head.</li>
-</ol>
-<p>The curriculum targets a shortcut we noticed: after joint finetuning, a generated video follows a given motion closely,
-but a generated motion largely ignores a given video, probably because the text prompt already describes the action well
-enough. For 5,000 updates, the curriculum replaces the prompt with an empty one and gives one modality clean, first the motion
-and then the video, each followed by a ramp that brings the prompt back.</p>
 
 <h2 id="geometry">Geometric post-training</h2>
 <!-- The method as one story, played live (explainer/geometry.js; its lines, their ids and lengths in seconds are here). -->
@@ -284,7 +242,8 @@ and then the video, each followed by a ramp that brings the prompt back.</p>
 </div>
 </div>
 </section>
-<p>For the last 2,500 updates, every training GPU scores the model's own joint sample this way, on top of the
+<p>Geometric post-training is the last phase of training. After joint finetuning and a curriculum
+(<a href="#training">below</a>), for the last 2,500 updates every training GPU scores the model's own joint sample this way, on top of the
 joint-finetuning loss on real data (weight \(\lambda_{\text{geom}} = 0.005\)). Both camera trajectories are taken relative to
 their first frame, and only rotations are compared, because VGGT-&Omega;'s translations come in an arbitrary scale. Copying the
 gradient follows the differentiable-reward variant of <a href="https://mcallisterdavid.com/fdfo-blog/">FDFO</a>
@@ -295,11 +254,11 @@ real output, and reweight the step by \(1/p_n\). We draw with \(p_n \propto |\De
 term the same weight whichever step is drawn.</p>
 
 <h3 id="sidecar">The geometry sidecar</h3>
-<p>The copied gradient makes the generator's side cheap, but the reward is still heavy. To return the endpoint gradients
+<p>The copied gradient makes the generator's side cheap, but the loss is still heavy to compute. To return the endpoint gradients
 \(g_z\) and \(g_x\) (the video and motion parts of \(g\)), we backpropagate through the VAE decoder on 49 frames and the
 one-billion-parameter VGGT-&Omega;, whose activations are comparable in size to the MM-DiT's own. Freezing these models doesn't
 remove their activations, and fully sharded data parallelism (FSDP) shards parameters, gradients and optimizer state, not
-per-sample activations. So we move the reward to a second node.</p>
+per-sample activations. So we move the decoder and VGGT-&Omega; to a second node.</p>
 <p>That node, the geometry sidecar, runs one worker per training GPU, because FSDP keeps the ranks in lockstep and a shared
 worker would stall the whole training node. After its rollout, a rank sends its worker only the finished sample
 \((z_S, x_S)\). The worker returns the loss, \(g_z\) and \(g_x\) while the rank trains on its four data microbatches, and the
@@ -332,9 +291,9 @@ joint video's camera against the joint head. Video-conditioned: the generated he
 the generated video's camera against the recorded head. VGGT-&Omega;'s camera from the recorded video lies 3.8&deg; from the
 recorded head, the lowest error the camera-based columns can reach. Best in bold, second best underlined.</p>
 <p>The final model is the most self-consistent: the camera of its generated video and its generated head differ by
-16.7&deg;, against 21.5&deg; after joint finetuning alone, and each phase helps on its own. A generated video follows a given
-motion closely (its camera lies 14&ndash;16&deg; from the recorded head in every model), but a generated motion barely follows
-a given video (28&ndash;31&deg;).</p>
+16.7&deg;, against 21.5&deg; after joint finetuning alone, and each phase helps on its own. Given the recorded
+motion, the generated video's camera lies 14&ndash;16&deg; from the recorded head in every model; given the recorded video, the
+generated head lies 28&ndash;31&deg; from it, so the motion uses a given video less than the video uses a given motion.</p>
 <h3>Video and motion quality</h3>
 <div class="table-wrap"><table class="results">
 <thead><tr class="span"><th></th><th></th><th colspan="2">Video FID</th><th colspan="2">Motion FD, pose</th><th colspan="2">Motion FD, velocity</th></tr>
@@ -370,12 +329,53 @@ wearer's hands: a vision-language model (Qwen3-VL-32B) reports whether each hand
 projected through the headset's camera to decide whether they should be. Recorded pairs score 0.83 and mismatched pairs about
 0.43. The curriculum lifts the joint HandScore from 0.65 to 0.73.</p>
 
+<h2 id="model">How the model is built</h2>
+<p>The model is trained on about 180 hours of paired video and motion from
+<a href="https://arxiv.org/abs/2603.18496">NymeriaPlus</a>, recorded with Project Aria glasses and an inertial motion-capture
+suit, holding out 20 participants entirely for evaluation.</p>
+
+<h3 id="architecture">Architecture</h3>
+<p>We turn the 8.3-billion-parameter video diffusion model
+<a href="https://arxiv.org/abs/2511.18870">HunyuanVideo&nbsp;1.5</a> into a multimodal diffusion transformer (MM-DiT) with a motion, video, and text stream. Each stream has its own modulation, projections and feed-forward network. They meet in
+one self-attention over the concatenated sequence, with EgoTwin's cross-modal mask deciding which video latents and motion
+frames attend to each other.</p>
+<p>Each motion frame is one token, a head-centric adaptation of <a href="https://arxiv.org/abs/2603.15546">Kimodo</a>'s
+representation: the pose of the glasses' central pupil frame (CPF) as the root, a smoothed head path, and 23 body joints.
+Rooting the motion at the head rather than the pelvis means the camera can be read straight out of a generated motion, so the
+model never has to learn the pelvis-to-head kinematics that link the body to the video.</p>
+<figure><img src="figures/arch_block.svg" width="614" height="663" loading="lazy" alt="The tri-stream block and the cross-modal mask">
+<figcaption>One tri-stream block; these form the first 18 of HunyuanVideo&nbsp;1.5's 54 blocks. (1) Each stream has its own
+modulation, projections and feed-forward network, and the three meet in a self-attention over the concatenated sequence.
+(2) EgoTwin's cross-modal mask, adapted to a model without a learned motion autoencoder.</figcaption></figure>
+<p>One model serves three tasks, which differ only in what is given. During
+training the video and the motion get independent noise levels, so at sampling time a given modality is simply held at
+noise level zero while the other is denoised from pure noise.</p>
+<figure><div class="overlaid"><img src="figures/arch_tasks.jpg" width="1915" height="1141" loading="lazy" alt="The three tasks as given and generated tokens"><object class="anim" data="figures/arch_tasks_anim.svg" type="image/svg+xml" aria-hidden="true" tabindex="-1"></object></div>
+<figcaption>The three tasks as given and generated tokens: joint generation, video-conditioned motion and
+motion-conditioned video.</figcaption></figure>
+
+<h3 id="training">Training in four phases</h3>
+<p>We train in four phases, each starting from the previous one's checkpoint:</p>
+<ol>
+<li><b>Text-to-motion pretraining.</b> The motion stream alone (about 383M parameters) learns to generate motion from text.
+It reads text features from HunyuanVideo's frozen text layers, so it sees the same features in the later phases.</li>
+<li><b>Joint finetuning.</b> All weights of the MM-DiT learn to denoise video and motion together. Each modality draws its own
+noise levels, so the model sees cleaner video beside noisier motion and the reverse, which covers all three tasks.</li>
+<li><b>Curriculum learning.</b> The text prompt is withheld and one modality is given clean, to make each stream use the other.</li>
+<li><b>Geometric post-training.</b> A geometric loss aligns the camera of the generated video with the generated head
+(<a href="#geometry">above</a>).</li>
+</ol>
+<p>The curriculum targets an imbalance we noticed: after joint finetuning, a generated motion uses a given video much less
+than a generated video uses a given motion, probably because the text prompt already describes the action well
+enough. For 5,000 updates, the curriculum replaces the prompt with an empty one and gives one modality clean, first the motion
+and then the video, each followed by a ramp that brings the prompt back.</p>
+
 <h2 id="limitations">Limitations and future work</h2>
-<p>The alignment gains are modest, and the motion still makes little use of the video when it is given. The geometric
+<p>The alignment gains are modest, and the motion still uses a given video much less than the video uses a given motion. The geometric
 objective supervises only rotations, so it shapes how the head turns but not where it travels, and every post-training update
 needs a full 50-step rollout. The training motion also comes from NymeriaPlus's MHR fit of inertial motion capture, whose
 head pose does not follow the Aria glasses exactly. Natural next steps are objectives or sampling-time guidance that make the
-motion use the video, a translation-aware reward with metric scale, and longer, autoregressive generation that predicts what
+motion use the video, a translation-aware loss with metric scale, and longer, autoregressive generation that predicts what
 a person will see and do next.</p>
 
 <h2 id="citation">Citation</h2>
