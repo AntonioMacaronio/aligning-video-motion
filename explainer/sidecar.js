@@ -202,15 +202,24 @@
     const gCal = el('g', {}, gA);
     const calRect = el('rect', { x: CAL.x, y: CAL.y, width: CAL.w, height: CAL.h, rx: 8, fill: '#f1f5f9', stroke: COL.side, 'stroke-width': 1.8 }, gCal);
     text(gCal, CAL.x + CAL.w / 2, CAL.y + CAL.h / 2, "the head's camera", { size: 14 });
-    const CX = 862, CY = 150, CR = 40;
+    // The compass of geometry.js, smaller: the head seen from above, the direction it faces (the green arrow), the
+    // camera VGGT-Omega reads from the video (the blue cone), and the angle between the two in red.
+    const CX = 864, CY = 152, CR = 46;
     const gCompass = el('g', {}, gA);
-    el('circle', { cx: CX, cy: CY, r: CR, fill: '#fff', stroke: COL.rule, 'stroke-width': 1.6 }, gCompass);
-    el('circle', { cx: CX, cy: CY, r: 3, fill: COL.ink }, gCompass);
+    el('circle', { cx: CX, cy: CY, r: CR, fill: '#fafafa', stroke: COL.faint, 'stroke-width': 1.5 }, gCompass);
     const dir = (deg, r) => [CX + r * Math.sin(rad(deg)), CY - r * Math.cos(rad(deg))];
-    const camV = arrow(gCompass, 'video', { width: 2.6 }), camH = arrow(gCompass, 'motion', { width: 2.6 });
-    const arc = el('path', { fill: 'none', stroke: COL.grad, 'stroke-width': 2 }, gCompass);
-    const A_V = -34, A_H = 12;
-    const lossLabel = label(tex('\\mathcal{L}_{\\text{geom}}'), 16, COL.grad, '', labelsA);
+    const A_V = -24, A_H = 12;                                               // where the video's camera and the head point, in degrees
+    const cone = el('path', { fill: COL.video, 'fill-opacity': 0.14, stroke: COL.video, 'stroke-width': 1.5 }, gCompass);
+    const arc = el('path', { fill: 'none', stroke: COL.grad, 'stroke-width': 2.2 }, gCompass);
+    const camH = arrow(gCompass, 'motion', { width: 2.4 });
+    const gHead = el('g', { transform: `translate(${CX},${CY}) rotate(${A_H}) scale(0.62)` }, gCompass);
+    el('path', { d: 'M-4.5,-14 L0,-20 L4.5,-14 Z', fill: '#e2e8f0', stroke: '#64748b', 'stroke-width': 1.2 }, gHead);
+    el('circle', { r: 15, fill: '#f1f5f9', stroke: '#64748b', 'stroke-width': 1.4 }, gHead);
+    el('rect', { x: -11, y: -14.5, width: 22, height: 4.2, rx: 2, fill: '#334155' }, gHead);
+    const headName = text(gCompass, ...dir(A_H + 26, CR + 13), 'head', { size: 12.5, fill: COL.motion });
+    const camName = text(gCompass, CX - 34, CY - CR - 6, 'camera', { size: 12.5, fill: COL.video, anchor: 'end' });   // clear of the cone and of VGGT-Omega's box
+    text(gCompass, CX, CY + CR + 14, 'the head, from above', { size: 11, fill: COL.muted });
+    const lossLabel = label(tex('\\mathcal{L}_{\\text{geom}}'), 15, COL.grad, '', labelsA);
     const sf = [0, 1, 2, 3, 4].map(() => arrow(gA, 'ink')), sb = [0, 1, 2, 3, 4].map(() => arrow(gA, 'grad', { dash: '4 3' }));
     // each hop: forwards from [x1, y1] to [x2, y2]; backwards the other way, a little lower
     const HOPS = [
@@ -346,11 +355,15 @@
         const calBack = win(t, at('back', 0.9), at('return', 1.0), 0.3) > 0.5;
         set(calRect, { stroke: calBack ? COL.grad : COL.side, 'stroke-dasharray': calBack ? '5 3' : 'none', 'stroke-width': 1.8 + 1.2 * win(t, at('score', 4.5), at('score', 5.2), 0.3) });
         op(gCompass, P(t, 'score', 2.8, 3.4));
-        const pv = P(t, 'score', 3.5, 4.1), ph = P(t, 'score', 5.5, 6.1), [vx, vy] = dir(A_V, CR - 7), [hx, hy] = dir(A_H, CR - 7);
-        grow(camV, CX, CY, vx, vy, pv); grow(camH, CX, CY, hx, hy, ph);
-        const pa = P(t, 'score', 6.2, 6.9), [ax, ay] = dir(A_V, 22), [bx, by] = dir(lerp(A_V, A_H, pa), 22);
-        set(arc, { d: `M${ax.toFixed(2)},${ay.toFixed(2)} A22,22 0 0 1 ${bx.toFixed(2)},${by.toFixed(2)}` }); op(arc, pa > 0.02 ? 1 : 0);
-        place(lossLabel, CX, CY + CR + 18, pa * oA);
+        // the video's camera opens as a cone, then the head's arrow, then the angle between them
+        const pv = ease(P(t, 'score', 3.5, 4.1)), ph = P(t, 'score', 5.5, 6.1), rc = (CR - 3) * pv;
+        const [c1x, c1y] = dir(A_V - 17, rc), [c2x, c2y] = dir(A_V + 17, rc), [hx, hy] = dir(A_H, CR - 8);
+        set(cone, { d: `M${CX},${CY} L${c1x.toFixed(2)},${c1y.toFixed(2)} A${rc.toFixed(2)},${rc.toFixed(2)} 0 0 1 ${c2x.toFixed(2)},${c2y.toFixed(2)} Z` });
+        op(cone, pv > 0.02 ? 1 : 0); op(camName, pv);
+        grow(camH, CX, CY, hx, hy, ph); op(headName, ph);
+        const pa = P(t, 'score', 6.2, 6.9), [ax, ay] = dir(A_V, 28), [bx, by] = dir(lerp(A_V, A_H, pa), 28);
+        set(arc, { d: `M${ax.toFixed(2)},${ay.toFixed(2)} A28,28 0 0 1 ${bx.toFixed(2)},${by.toFixed(2)}` }); op(arc, pa > 0.02 ? 1 : 0);
+        place(lossLabel, CX, CY + 28, pa * oA);
         // backwards, right to left along both paths, down to the sample; then g forms and travels home
         const Bk = [P(t, 'back', 1.9, 2.3), P(t, 'back', 1.2, 1.6), P(t, 'back', 0.4, 0.9), P(t, 'back', 1.9, 2.3), P(t, 'back', 0.4, 0.9)];
         const backO = 1 - P(t, 'return', 0.6, 1.2);
