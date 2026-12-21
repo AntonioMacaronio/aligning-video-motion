@@ -134,7 +134,8 @@ differently.</p>
 <p>We align them with a loss on the model's own samples, and make that loss affordable. Instead of backpropagating through
 all 50 sampling steps, we copy the loss's gradient onto a single randomly drawn step and compute the loss on a separate
 node. This, with a training curriculum, lowers the rotation error between the video's camera and the head from 21.5&deg; to
-16.7&deg;, and brings both the video and the motion closer to real data.</p>
+16.7&deg; under VGGT-&Omega;&mdash;confirmed independently by Depth Anything&nbsp;3 (23.1&deg; to 16.2&deg;) and
+MapAnything (23.8&deg; to 17.4&deg;)&mdash;and brings both the video and the motion closer to real data.</p>
 
 <h2 id="motivation">Why align video and motion?</h2>
 <p>Modern diffusion transformers such as <a href="https://arxiv.org/abs/2403.03206">Stable Diffusion&nbsp;3</a>,
@@ -356,6 +357,34 @@ recorded head, the lowest error the camera-based columns can reach. Best in bold
 16.7&deg;, against 21.5&deg; after joint finetuning alone, and each phase helps on its own. Given the recorded
 motion, the generated video's camera lies 14&ndash;16&deg; from the recorded head in every model; given the recorded video, the
 generated head lies 28&ndash;31&deg; from it, so the motion uses a given video less than the video uses a given motion.</p>
+
+<h3>Independent verification (Depth Anything 3 &amp; MapAnything)</h3>
+<div class="table-wrap"><table class="results">
+<thead><tr class="span"><th></th><th></th><th colspan="3">Self-consistency (&deg;)</th><th colspan="3">Motion-conditioned (&deg;)</th></tr>
+<tr><th>Curriculum</th><th>Geometry</th><th>VGGT-&Omega;</th><th>DA3</th><th>MapAnything</th><th>VGGT-&Omega;</th><th>DA3</th><th>MapAnything</th></tr></thead>
+<tbody>
+<tr><td class="label" colspan="2">Recorded floor</td><td>3.8</td><td>1.2</td><td>3.6</td><td>3.8</td><td>1.2</td><td>3.6</td></tr>
+<tr><td></td><td></td><td>21.5</td><td>23.1</td><td>23.8</td><td>15.8</td><td>15.0</td><td>18.0</td></tr>
+<tr><td>&#10003;</td><td></td><td>19.5</td><td>20.1</td><td>19.2</td><td><span class="u">14.8</span></td><td>15.0</td><td><span class="u">15.7</span></td></tr>
+<tr><td></td><td>&#10003;</td><td><span class="u">18.6</span></td><td><span class="u">17.5</span></td><td><span class="u">17.8</span></td><td><b>14.1</b></td><td><span class="u">14.3</span></td><td><b>14.3</b></td></tr>
+<tr><td>&#10003;</td><td>&#10003;</td><td><b>16.7</b></td><td><b>16.2</b></td><td><b>17.4</b></td><td><b>14.1</b></td><td><b>13.9</b></td><td>16.8</td></tr>
+</tbody></table></div>
+<p class="table-caption">Camera&ndash;head rotation error (degrees, lower is better) on the same 64 held-out clips, scored by
+VGGT-&Omega; (used in training) and independently by <a href="https://arxiv.org/abs/2511.10647">Depth Anything&nbsp;3</a>
+(<code>DA3-GIANT-1.1</code>) and <a href="https://arxiv.org/abs/2509.13414">MapAnything</a>
+(<code>map-anything-apache</code>), neither seen during training, using the same headset calibration table.</p>
+<p>Because VGGT-&Omega; defines the post-training loss, we re-score the same saved videos with two independent 3D
+estimators to check whether the generator is merely fooling VGGT-&Omega;. It is not: on real recordings Depth
+Anything&nbsp;3 reaches a 1.2&deg; floor and MapAnything reaches 3.6&deg; (vs. 3.8&deg; for VGGT-&Omega;), and on joint
+samples both measure larger alignment gains than VGGT-&Omega; (&minus;4.8&deg;)&mdash;dropping from 23.1&deg; to 16.2&deg;
+under Depth Anything&nbsp;3 (paired &minus;6.9&deg; [&minus;10.9&deg;, &minus;3.6&deg;]) and from 23.8&deg; to 17.4&deg;
+under MapAnything (paired &minus;6.4&deg; [&minus;9.3&deg;, &minus;3.6&deg;]). Clip-by-clip agreement with VGGT-&Omega; is
+high across all four models (Spearman &rho;&nbsp;=&nbsp;0.94&ndash;0.98 for DA3; 0.90&ndash;0.99 for MapAnything), and the
+paired change in the estimator gap (independent&nbsp;&minus;&nbsp;VGGT-&Omega;) from baseline to the final model is negative
+for both (&minus;2.1&deg; [&minus;5.5&deg;, &minus;0.1&deg;] for DA3; &minus;1.7&deg; [&minus;3.3&deg;, &minus;0.2&deg;] for
+MapAnything), confirming genuine alignment rather than estimator overfitting. MapAnything&rsquo;s metric similarity scale on
+joint videos also rises from 0.38 (baseline) to 0.51 (curriculum) and 0.66 (geometry and final), moving toward the recorded
+floor (0.78).</p>
 <h3>Video and motion quality</h3>
 <div class="table-wrap"><table class="results">
 <thead><tr class="span"><th></th><th></th><th colspan="2">Video FID</th><th colspan="2">Motion FD, pose</th><th colspan="2">Motion FD, velocity</th></tr>
