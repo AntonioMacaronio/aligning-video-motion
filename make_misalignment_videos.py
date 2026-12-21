@@ -28,8 +28,8 @@ clip's calibrated R_{CPF<-camera}. Per model, one row of a WIDTH x HEIGHT frame:
 and, as its label, the clip's self-consistency error from the evaluation itself (camera/<label>.shard*.json in <eval
 dir>, VGGT-Omega on the decoded latent: the number the thesis's table averages), else the mean of the per-frame errors
 above.
-Writes <site>/media/misalignment/<clip>.mp4 (30 fps; the body moves at the motion's 30 fps, the video and the cones at
-its 10) and a poster, summary.json (each model's mean error and final turns), and comparison.mp4, the clips in turn.
+Writes <site>/media/misalignment/<clip>.mp4 (the 3D view at 30 fps, the video and plot at their native 10 fps)
+and a poster, summary.json (each model's mean error and final turns), and comparison.mp4, the clips in turn.
 """
 import json
 import subprocess
@@ -43,6 +43,7 @@ import torch
 import viser
 import viser.transforms as vtf
 from PIL import Image, ImageDraw, ImageFont
+from scipy.spatial.transform import Rotation, Slerp
 
 from algorithms.wan22.camera_to_cpf_table import load_camera_to_cpf_table
 from algorithms.wan22.geometry_loss import motion_to_geometry_head_poses
@@ -56,6 +57,7 @@ CLIPS = sys.argv[4:] or ["20231010_s0_albert_hammond_act2_op7b8a_00149", "202308
 MODELS = (("acont_12500", "Finetuning", ""),
           ("k2b_12500", "Curriculum + post-training", ""))
 WIDTH, HEIGHT, FPS = 1920, 1080, 30
+VIDEO_STRIDE = FPS // 10                    # motion frames per video frame
 SIDE, PLOT_W = 420, 640                      # px: the video and the 3D view; the plot's width
 LABEL_W, X0, ROW_Y = 330, 40, (150, 600)     # the rows' label column, the left margin, each row's top
 INK, MUTED, RULE = (31, 35, 40), (100, 116, 139), (220, 223, 228)
@@ -93,16 +95,19 @@ def official(clip, label):
 
 
 def analyse(clip, label):
-    """Video frames, body vertices (145), and per video frame: head position, the two cameras' rotations, yaws."""
+    """Body vertices and head positions at 30 fps, plus the original 10 fps samples for comparison."""
     # a clip, or a folder <clip>_undistorted__seed<n> holding the clip sampled from another seed
     sid = clip if "_undistorted" in clip else clip + "_undistorted"
     base = sid.split("__seed")[0]   # the clip itself: its subject and head offset
     media = EVAL / "media" / label / sid
     meta = json.loads((media / "meta.json").read_text())
     motion = torch.load(EVAL / "motion" / label / f"{sid}.pt", map_location="cpu", weights_only=False)["joint"]
-    hp, hr = motion_to_geometry_head_poses(motion.float()[None], 49, head_track="v2")
-    hp, hr = hp[0].double().numpy(), hr[0].double().numpy()
+    positions, rotations = motion_to_geometry_head_poses(motion.float()[None], len(motion), head_track="v2")
+    motion_hp = positions[0].double().numpy()
+    hp, hr = motion_hp[::VIDEO_STRIDE], rotations[0, ::VIDEO_STRIDE].double().numpy()
     extrinsics = np.load(media / "vggt.npz")["joint_extrinsics"].astype(np.float64)
+    if len(motion) != (len(extrinsics) - 1) * VIDEO_STRIDE + 1:
+        raise ValueError(f"{sid}: {len(motion)} motion frames do not align with {len(extrinsics)} cameras")
     a = TABLE.resolve([meta["device_serial"]])[0][0].double().numpy()     # R_{CPF<-camera}
     world_from_camera = np.transpose(extrinsics[:, :3, :3], (0, 2, 1))
     camera = hr[0] @ a @ (world_from_camera[0].T @ world_from_camera)     # the video's camera, in the head world
@@ -123,25 +128,33 @@ def analyse(clip, label):
     with tempfile.TemporaryDirectory() as tmp:
         subprocess.run(["ffmpeg", "-v", "error", "-i", str(media / "joint.mp4"), f"{tmp}/%02d.png"], check=True)
         frames = [Image.open(p).convert("RGB") for p in sorted(Path(tmp).glob("*.png"))]
-    return dict(meta=meta, frames=frames, vertices=vertices, hp=hp, head=head, camera=camera, error=error,
+    return dict(meta=meta, frames=frames, vertices=vertices, motion_hp=motion_hp, hp=hp, head=head, camera=camera, error=error,
                 official=official(clip, label),
                 head_yaw=yaw(head), camera_yaw=yaw(camera))
 
 
-def follow(hp, heading, k):
-    """The 3D view's camera at video frame k: behind the (smoothed) head along the first heading, looking ahead."""
-    lo, hi = max(0, k - 4), min(len(hp), k + 5)
-    centre = hp[lo:hi].mean(0)
-    target = centre + AHEAD * np.array([*heading, 0.0]) - np.array([0, 0, 0.35])
-    position = centre + np.array([*(-DIST * heading), RISE])
-    return position, target
+def render_tracks(d):
+    """Interpolate the follow camera and cone orientations only for display, at every motion frame."""
+    hp = d["hp"]
+    samples = np.arange(len(hp)) * VIDEO_STRIDE
+    frames = np.arange(len(d["motion_hp"]))
+    # Keep the original smoothing window and framing at every video sample.
+    centres = np.array([hp[max(0, k - 4):k + 5].mean(0) for k in range(len(hp))])
+    path = np.column_stack([np.interp(frames, samples, axis) for axis in centres.T])
+    orientations = {name: Slerp(samples, Rotation.from_matrix(d[name]))(frames).as_matrix()
+                    for name in ("head", "camera")}
+    return path, orientations
 
 
 def render_3d(server, client, d):
     """The 3D view for every motion frame."""
     hp, verts = d["hp"], d["vertices"]
+    path, orientations = render_tracks(d)
     f0 = d["head"][0][:, 2]
     heading = f0[:2] / np.linalg.norm(f0[:2])
+    offset = np.array([*(-DIST * heading), RISE])
+    ahead = np.array([*(AHEAD * heading), -0.35])
+    wxyz = vtf.SO3.from_matrix(look_at_rotation(offset, ahead)).wxyz
     server.scene.reset()
     server.scene.add_grid("/floor", width=20.0, height=20.0, plane="xy", cell_size=0.5, section_size=1.0,
                           cell_color=(215, 215, 215), section_color=(185, 185, 185), shadow_opacity=0.25,
@@ -154,19 +167,18 @@ def render_3d(server, client, d):
     ray_colors = np.array([[HEAD_C, HEAD_C], [CAMERA_C, CAMERA_C]], np.uint8)
     out = []
     for t in range(len(verts)):
-        k = min(t // 3, len(hp) - 1)
+        origin = d["motion_hp"][t]
         body.vertices = verts[t]
         segments = []
         for name in ("head", "camera"):
-            r = d[name][k]
+            r = orientations[name][t]
             cones[name].wxyz = vtf.SO3.from_matrix(r).wxyz
-            cones[name].position = hp[k]
-            segments.append([hp[k], hp[k] + 1.6 * r[:, 2]])
+            cones[name].position = origin
+            segments.append([origin, origin + 1.6 * r[:, 2]])
         server.scene.add_line_segments("/rays", points=np.asarray(segments, np.float32), colors=ray_colors,
                                        line_width=4.0)   # the same name replaces last frame's rays
         time.sleep(0.1 if t else 2.0)
-        position, target = follow(hp, heading, k)
-        wxyz = vtf.SO3.from_matrix(look_at_rotation(position, target)).wxyz
+        position = path[t] + offset
         rgba = Image.fromarray(client.get_render(SIDE, SIDE, wxyz=wxyz, position=position, fov=np.radians(55),
                                                  transport_format="png")).convert("RGBA")
         out.append(Image.alpha_composite(Image.new("RGBA", rgba.size, "white"), rgba).convert("RGB"))
@@ -214,7 +226,7 @@ class Plot:
 
 
 def compose(clip, rows, renders, plot, t):
-    k = min(t // 3, 48)
+    k = t // VIDEO_STRIDE
     out = Image.new("RGB", (WIDTH, HEIGHT), "white")
     g = ImageDraw.Draw(out)
     # the prompt, centred, on one line or wrapped onto two (smaller); the legend under it
